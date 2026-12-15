@@ -39,12 +39,43 @@ class NotifierTests(unittest.TestCase):
         self.assertIn("floor", body)
 
     def test_multi_warning_message(self) -> None:
-        w1 = self._sample_warning("gemini-weekly", "weekly", 0.77, 140.0)
-        w2 = self._sample_warning("gemini-5h", "5h", 0.60, 4.0)
-        title, subtitle, body = build_warning_message([w1, w2])
+        local_tz = datetime.now().astimezone().tzinfo
+        now = datetime(2026, 12, 16, 16, 0, 0, tzinfo=local_tz)  # 4:00 PM local
+        # Weekly safe at 5:00 PM (+1h), 5h safe at 8:00 PM (+4h) -> notification shows ONLY 8:00 PM
+        w_weekly = evaluate_bucket(
+            group_name="Gemini Models",
+            bucket={
+                "id": "gemini-weekly",
+                "name": "Weekly",
+                "window": "weekly",
+                "remaining_fraction": 139.0 / 168.0,
+                "reset_time": (now + timedelta(hours=140)).isoformat(),
+            },
+            now=now,
+        )
+        w_5h = evaluate_bucket(
+            group_name="Gemini Models",
+            bucket={
+                "id": "gemini-5h",
+                "name": "5h",
+                "window": "5h",
+                "remaining_fraction": 0.0,
+                "reset_time": (now + timedelta(hours=4)).isoformat(),
+            },
+            now=now,
+        )
+        title, subtitle, body = build_warning_message([w_weekly, w_5h], now=now)
         self.assertEqual(subtitle, "2 limits below safe floor")
         self.assertIn("Gemini (Weekly)", body)
         self.assertIn("Gemini (5h)", body)
+        self.assertIn("Safe to resume: 8:00 PM", body)
+        self.assertNotIn("5:00 PM", body)
+
+        # Even if only w_weekly triggers a notification while w_5h is muted in all_warnings,
+        # the notification still reports the furthest safe time across all active warnings (8:00 PM).
+        _, _, single_body = build_warning_message([w_weekly], all_warnings=[w_weekly, w_5h], now=now)
+        self.assertIn("Safe to resume: 8:00 PM", single_body)
+        self.assertNotIn("5:00 PM", single_body)
 
     def test_macos_command_passes_arguments_safely(self) -> None:
         cmd = build_macos_command('Title "quoted"', "Sub", "Body 'test'", sound="default")

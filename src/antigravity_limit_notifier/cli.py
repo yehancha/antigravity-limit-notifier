@@ -18,6 +18,8 @@ from .pacing import (
     evaluate_usage_payload,
     fetch_usage_payload,
     format_duration_short,
+    format_local_time,
+    furthest_safe_resume_time,
     resolve_agy_binary,
 )
 from .scheduler import (
@@ -40,15 +42,32 @@ def _format_table(
     assessments: list[BucketAssessment],
     *,
     suppressed_ids: set[str] | None = None,
+    now: datetime | None = None,
 ) -> str:
     suppressed = suppressed_ids or set()
-    headers = ("Model Group", "Window", "Remaining", "Safe Floor", "Delta", "Pace", "Resets In", "Status")
+    headers = (
+        "Model Group",
+        "Window",
+        "Remaining",
+        "Safe Floor",
+        "Delta",
+        "Pace",
+        "Resets In",
+        "Safe Resume",
+        "Status",
+    )
     rows: list[tuple[str, ...]] = []
     for item in assessments:
         floor_str = f"{item.safe_floor_percent:.1f}%" if item.safe_floor_percent is not None else "-"
         delta_str = f"{item.delta_percent:+.1f}%" if item.delta_percent is not None else "-"
         pace_str = f"{item.burn_rate:.2f}x" if item.burn_rate is not None else "-"
         reset_str = format_duration_short(item.time_remaining_seconds)
+        if item.over_budget and item.safe_resume_at is not None:
+            when_str = format_local_time(item.safe_resume_at, now=now)
+            wait_str = format_duration_short(item.safe_resume_in_seconds)
+            resume_str = f"{when_str} ({wait_str})"
+        else:
+            resume_str = "Now"
         if not item.over_budget:
             status_str = "OK"
         elif item.bucket_id in suppressed:
@@ -64,6 +83,7 @@ def _format_table(
                 delta_str,
                 pace_str,
                 reset_str,
+                resume_str,
                 status_str,
             )
         )
@@ -121,10 +141,16 @@ def _cmd_check(args: argparse.Namespace) -> int:
     )
     warnings = [item for item in assessments if item.over_budget]
     suppressed_ids = {item.bucket_id for item in decision.suppressed}
+    now_utc = datetime.now(timezone.utc)
+    furthest_resume = furthest_safe_resume_time(warnings)
 
     alert_sent = False
     if decision.to_notify and not args.dry_run:
-        title, subtitle, body = build_warning_message(decision.to_notify)
+        title, subtitle, body = build_warning_message(
+            decision.to_notify,
+            all_warnings=warnings,
+            now=now_utc,
+        )
         try:
             send_notification(title, subtitle, body, sound=sound)
             alert_sent = True
@@ -138,16 +164,18 @@ def _cmd_check(args: argparse.Namespace) -> int:
                 prev_state,
                 notified=decision.to_notify if alert_sent else [],
                 cleared_ids=decision.cleared_ids,
+                now=now_utc,
             )
             save_state(state_path, new_state)
 
     if args.json:
         output = {
-            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "checked_at": now_utc.isoformat(),
             "tolerance_percent": tolerance,
             "notify_mode": notify_mode,
             "realert_drop_percent": realert_drop,
             "warnings_count": len(warnings),
+            "furthest_safe_resume_at": furthest_resume.isoformat() if furthest_resume else None,
             "notified_buckets": [item.bucket_id for item in decision.to_notify],
             "suppressed_buckets": [item.bucket_id for item in decision.suppressed],
             "alert_sent": alert_sent,
@@ -155,9 +183,11 @@ def _cmd_check(args: argparse.Namespace) -> int:
         }
         print(json.dumps(output, indent=2))
     elif not args.quiet:
-        now_local = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+        now_local = now_utc.astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
         print(f"[{now_local}] Antigravity quota pacing check (mode: {notify_mode})")
-        print(_format_table(assessments, suppressed_ids=suppressed_ids))
+        print(_format_table(assessments, suppressed_ids=suppressed_ids, now=now_utc))
+        if furthest_resume is not None:
+            print(f"Safe to resume (all limits): {format_local_time(furthest_resume, now=now_utc)}")
         if decision.suppressed and not decision.to_notify:
             print("Notification muted: no additional quota consumed since last warning.")
 

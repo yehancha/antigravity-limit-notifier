@@ -9,6 +9,8 @@ from antigravity_limit_notifier.pacing import (
     evaluate_bucket,
     evaluate_usage_payload,
     format_duration_short,
+    format_local_time,
+    furthest_safe_resume_time,
     parse_iso_utc,
     parse_window_seconds,
 )
@@ -185,6 +187,91 @@ class PacingMathTests(unittest.TestCase):
         self.assertEqual(format_duration_short(5 * 86400 + 20 * 3600), "5d 20h")
         self.assertEqual(format_duration_short(3 * 3600 + 42 * 60), "3h 42m")
         self.assertEqual(format_duration_short(12 * 60), "12m")
+
+    def test_safe_resume_time_math(self) -> None:
+        """Weekly (7d), 6d remaining, 75% left => safe when 5.25d remain => +18h wait."""
+        now = datetime(2026, 12, 16, 0, 0, 0, tzinfo=timezone.utc)
+        reset_time = now + timedelta(days=6)
+        res = evaluate_bucket(
+            group_name="Gemini Models",
+            bucket={
+                "id": "gemini-weekly",
+                "name": "Weekly Limit Remaining",
+                "window": "weekly",
+                "remaining_fraction": 0.75,
+                "reset_time": reset_time.isoformat(),
+            },
+            now=now,
+        )
+        self.assertTrue(res.over_budget)
+        self.assertAlmostEqual(res.safe_resume_in_seconds, 18 * 3600, places=3)
+        self.assertEqual(res.safe_resume_at, now + timedelta(hours=18))
+
+        # Exhausted (0% left) => safe to resume only at full reset_time
+        res_zero = evaluate_bucket(
+            group_name="Gemini Models",
+            bucket={
+                "id": "gemini-5h",
+                "name": "Five Hour Limit Remaining",
+                "window": "5h",
+                "remaining_fraction": 0.0,
+                "reset_time": (now + timedelta(hours=3)).isoformat(),
+            },
+            now=now,
+        )
+        self.assertEqual(res_zero.safe_resume_at, now + timedelta(hours=3))
+
+        # OK bucket => safe_resume_at is None (safe now)
+        res_ok = evaluate_bucket(
+            group_name="Gemini Models",
+            bucket={
+                "id": "gemini-weekly",
+                "name": "Weekly Limit Remaining",
+                "window": "weekly",
+                "remaining_fraction": 0.90,
+                "reset_time": reset_time.isoformat(),
+            },
+            now=now,
+        )
+        self.assertIsNone(res_ok.safe_resume_at)
+
+    def test_furthest_safe_resume_and_formatting(self) -> None:
+        """Weekly safe at +1h (5pm) vs 5h safe at +4h (8pm) => furthest is +4h (8pm)."""
+        local_tz = datetime.now().astimezone().tzinfo
+        now = datetime(2026, 12, 16, 16, 0, 0, tzinfo=local_tz)  # 4:00 PM local
+        # Weekly: 168h window, 140h left, safe_resume = +1h => needed_rem = 139h => r = 139/168
+        w_weekly = evaluate_bucket(
+            group_name="Gemini Models",
+            bucket={
+                "id": "gemini-weekly",
+                "name": "Weekly",
+                "window": "weekly",
+                "remaining_fraction": 139.0 / 168.0,
+                "reset_time": (now + timedelta(hours=140)).isoformat(),
+            },
+            now=now,
+        )
+        # 5h: 5h window, 4h left, safe_resume = +4h => r = 0.0 (exhausted until 8:00 PM)
+        w_5h = evaluate_bucket(
+            group_name="Gemini Models",
+            bucket={
+                "id": "gemini-5h",
+                "name": "5h",
+                "window": "5h",
+                "remaining_fraction": 0.0,
+                "reset_time": (now + timedelta(hours=4)).isoformat(),
+            },
+            now=now,
+        )
+        furthest = furthest_safe_resume_time([w_weekly, w_5h])
+        self.assertIsNotNone(furthest)
+        self.assertEqual(format_local_time(furthest, now=now), "8:00 PM")
+
+        tomorrow = now + timedelta(days=1, hours=1)
+        self.assertEqual(format_local_time(tomorrow, now=now), "Tomorrow 5:00 PM")
+
+        later = now + timedelta(days=2, hours=1)
+        self.assertEqual(format_local_time(later, now=now), "Dec 18, 5:00 PM")
 
 
 if __name__ == "__main__":

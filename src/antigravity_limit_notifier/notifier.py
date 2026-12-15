@@ -5,40 +5,58 @@ from __future__ import annotations
 import platform
 import shutil
 import subprocess
+from datetime import datetime
 from xml.sax.saxutils import escape as xml_escape
 
-from .pacing import BucketAssessment, format_duration_short
+from .pacing import (
+    BucketAssessment,
+    format_local_time,
+    furthest_safe_resume_time,
+)
 
 
 class NotificationError(RuntimeError):
     """Raised when a native desktop notification cannot be delivered."""
 
 
-def build_warning_message(warnings: list[BucketAssessment]) -> tuple[str, str, str]:
-    """Build (title, subtitle, body) summarizing all over-budget quota buckets."""
+def build_warning_message(
+    warnings: list[BucketAssessment],
+    *,
+    all_warnings: list[BucketAssessment] | None = None,
+    now: datetime | None = None,
+) -> tuple[str, str, str]:
+    """Build (title, subtitle, body) summarizing over-budget quota buckets.
+
+    When multiple limits are over budget, the notification displays a single
+    'Safe to resume' time equal to the furthest (latest) safe time across all
+    active warnings.
+    """
     title = "Antigravity Quota Pace Warning"
     count = len(warnings)
+    resume_dt = furthest_safe_resume_time(all_warnings if all_warnings is not None else warnings)
+    resume_suffix = (
+        f"Safe to resume: {format_local_time(resume_dt, now=now)}"
+        if resume_dt is not None
+        else ""
+    )
+
     if count == 1:
         w = warnings[0]
         subtitle = f"{w.short_label} below safe floor"
         floor = w.safe_floor_percent or 0.0
         deficit = abs(w.delta_percent or 0.0)
         pace = f", {w.burn_rate:.1f}x pace" if w.burn_rate is not None else ""
-        reset_in = format_duration_short(w.time_remaining_seconds)
-        body = (
-            f"{w.remaining_percent:.1f}% left vs {floor:.1f}% floor "
-            f"(-{deficit:.1f}%{pace}). Resets in {reset_in}."
-        )
+        base = f"{w.remaining_percent:.1f}% left vs {floor:.1f}% floor (-{deficit:.1f}%{pace})."
+        body = f"{base} {resume_suffix}." if resume_suffix else base
         return title, subtitle, body
 
     subtitle = f"{count} limits below safe floor"
     parts: list[str] = []
     for w in warnings:
         floor = w.safe_floor_percent or 0.0
-        deficit = abs(w.delta_percent or 0.0)
-        parts.append(
-            f"{w.short_label}: {w.remaining_percent:.1f}% vs {floor:.1f}% (-{deficit:.1f}%)"
-        )
+        parts.append(f"{w.short_label}: {w.remaining_percent:.1f}% vs {floor:.1f}%")
+    if resume_suffix:
+        parts.append(resume_suffix)
     body = " • ".join(parts)
     return title, subtitle, body
 

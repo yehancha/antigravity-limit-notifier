@@ -9,7 +9,7 @@ import re
 import shutil
 import subprocess
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +49,8 @@ class BucketAssessment:
     delta_fraction: float | None
     burn_rate: float | None
     over_budget: bool
+    safe_resume_at: datetime | None = None
+    safe_resume_in_seconds: float | None = None
 
     @property
     def remaining_percent(self) -> float:
@@ -96,6 +98,14 @@ class BucketAssessment:
             "time_remaining_seconds": (
                 round(self.time_remaining_seconds, 1)
                 if self.time_remaining_seconds is not None
+                else None
+            ),
+            "safe_resume_at": (
+                self.safe_resume_at.isoformat() if self.safe_resume_at else None
+            ),
+            "safe_resume_in_seconds": (
+                round(self.safe_resume_in_seconds, 1)
+                if self.safe_resume_in_seconds is not None
                 else None
             ),
             "over_budget": self.over_budget,
@@ -274,6 +284,16 @@ def evaluate_bucket(
     used_fraction = 1.0 - remaining_fraction
     burn_rate = (used_fraction / elapsed_fraction) if elapsed_fraction >= 0.005 else None
 
+    # Safe-to-resume time: assuming usage pauses now (remaining stays constant),
+    # remaining >= (reset_time - t) / W  <=>  t >= reset_time - remaining * W.
+    safe_resume_at: datetime | None = None
+    safe_resume_in_seconds: float | None = None
+    if over_budget:
+        needed_remaining_sec = remaining_fraction * window_seconds
+        wait_seconds = max(0.0, min(time_remaining_seconds, time_remaining_seconds - needed_remaining_sec))
+        safe_resume_in_seconds = wait_seconds
+        safe_resume_at = now_utc + timedelta(seconds=wait_seconds)
+
     return BucketAssessment(
         group_name=group_name,
         bucket_id=bucket_id,
@@ -287,6 +307,8 @@ def evaluate_bucket(
         delta_fraction=delta_fraction,
         burn_rate=burn_rate,
         over_budget=over_budget,
+        safe_resume_at=safe_resume_at,
+        safe_resume_in_seconds=safe_resume_in_seconds,
     )
 
 
@@ -326,6 +348,30 @@ def evaluate_usage_payload(
                 )
             )
     return assessments
+
+
+def furthest_safe_resume_time(assessments: list[BucketAssessment]) -> datetime | None:
+    """Return the latest (furthest) safe-to-resume timestamp across assessments."""
+    times = [a.safe_resume_at for a in assessments if a.over_budget and a.safe_resume_at is not None]
+    return max(times) if times else None
+
+
+def format_local_time(dt: datetime, *, now: datetime | None = None) -> str:
+    """Format a timezone-aware timestamp in local time (e.g. '5:30 PM', 'Tomorrow 2:15 PM', 'Dec 18, 9:00 AM')."""
+    now_local = (now or datetime.now(timezone.utc)).astimezone()
+    dt_local = dt.astimezone(now_local.tzinfo)
+
+    hour_12 = dt_local.hour % 12 or 12
+    ampm = "AM" if dt_local.hour < 12 else "PM"
+    time_part = f"{hour_12}:{dt_local.minute:02d} {ampm}"
+
+    day_diff = (dt_local.date() - now_local.date()).days
+    if day_diff == 0:
+        return time_part
+    if day_diff == 1:
+        return f"Tomorrow {time_part}"
+    month = dt_local.strftime("%b")
+    return f"{month} {dt_local.day}, {time_part}"
 
 
 def format_duration_short(seconds: float | None) -> str:
