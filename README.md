@@ -1,0 +1,144 @@
+# antigravity-limit-notifier
+
+A lightweight, zero-dependency hourly quota pacing notifier for **Google Antigravity** models.
+
+It checks every active Antigravity quota window (Weekly and 5-Hour limits across Gemini and partner model groups) and sends a native desktop notification whenever your remaining quota drops below the **even-usage safe floor**—so you can pace usage and avoid hitting a blocker before reset.
+
+> **Note:** This is an unofficial community tool and is not affiliated with, endorsed by, or supported by Google.
+
+## How the Safe Floor Works
+
+For any quota window of duration $W$ (e.g., 7 days for `weekly`, 5 hours for `5h`) with remaining time until reset $t_{\text{rem}}$:
+
+$$\text{safe\_floor} = \frac{t_{\text{rem}}}{W}$$
+
+- **Example (Weekly limit, 7 days):** At the end of Day 1 ($t_{\text{rem}} = 6\text{ days}$), your remaining quota should be at or above $\frac{6}{7} \approx 85.71\%$ to stay on an even pace.
+- **Example (5-Hour limit):** Halfway through the window ($t_{\text{rem}} = 2.5\text{ hours}$), your safe floor is $50.0\%$.
+- If a bucket has not started yet (100% remaining, no active reset timer), it is treated as `OK`.
+- Checking quota via `agy usage --json` consumes **0 tokens**.
+
+## Why It Is Efficient
+
+- **Zero background daemon:** Uses your OS-native scheduler (`launchd` on macOS, `systemd --user` timers on Linux, Task Scheduler on Windows). Between hourly checks it uses **0 MB RAM and 0% CPU**.
+- **Survives reboots & sleep:** OS schedulers automatically persist across restarts and coalesce missed runs after wake.
+- **Low-priority execution:** Configured with `ProcessType=Background` and `LowPriorityIO=true` on macOS (`Nice=10` / `IOSchedulingClass=idle` on Linux).
+- **Zero third-party dependencies:** Pure Python 3.9+ standard library.
+
+## Requirements
+
+- Python **3.9+**
+- [Antigravity CLI (`agy`)](https://antigravity.google/docs/cli/commands/usage) v1.5.22+ signed in with a Google Account (`agy usage --json` support)
+- Linux desktop notifications require `notify-send` (`libnotify`). macOS (`osascript`) and Windows (PowerShell toast) work out of the box.
+
+## Quick Start
+
+Clone the repository (no `pip install` required):
+
+```bash
+git clone https://github.com/yehancha/antigravity-limit-notifier.git
+cd antigravity-limit-notifier
+```
+
+### 1. Run a dry-run check
+
+```bash
+./scripts/antigravity-limit-notifier check --dry-run
+```
+
+Example output:
+
+```text
+[2026-12-16 00:55:30 UTC] Antigravity quota pacing check
+Model Group            Window  Remaining  Safe Floor  Delta  Pace   Resets In  Status
+---------------------  ------  ---------  ----------  -----  -----  ---------  -------
+Gemini Models          weekly  76.6%      83.6%       -7.0%  1.43x  5d 20h     WARNING
+Gemini Models          5h      66.8%      70.4%       -3.6%  1.12x  3h 31m     WARNING
+Claude and GPT models  weekly  100.0%     -           -      -      -          OK
+Claude and GPT models  5h      100.0%     -           -      -      -          OK
+```
+
+### 2. Test desktop notifications
+
+```bash
+./scripts/antigravity-limit-notifier test-notify
+```
+
+### 3. Install the hourly schedule (survives restarts)
+
+```bash
+./scripts/antigravity-limit-notifier install
+```
+
+Or run at minute `:00` of every hour (macOS / Linux):
+
+```bash
+./scripts/antigravity-limit-notifier install --on-the-hour
+```
+
+### 4. Check status or uninstall
+
+```bash
+./scripts/antigravity-limit-notifier status
+./scripts/antigravity-limit-notifier uninstall
+```
+
+### Optional: Install as a Python CLI
+
+```bash
+pip install -e .
+antigravity-limit-notifier install
+```
+
+## CLI Reference
+
+| Command | Description |
+| :--- | :--- |
+| `check` | Fetch quotas, evaluate safe floors, and send a desktop notification if any bucket is over-budget. |
+| `check --dry-run` | Print the pacing table without sending a notification. |
+| `check --json` | Emit machine-readable JSON output. |
+| `check --tolerance 2.0` | Allow a grace margin (in percentage points) below the safe floor before alerting. |
+| `check --exit-on-warning` | Return exit code `1` when any bucket is below its safe floor (useful in scripts). |
+| `install` | Register and enable the OS-native recurring job (default: every 60 minutes). |
+| `install --interval-minutes 30` | Use a custom check interval in minutes. |
+| `install --on-the-hour` | Schedule at `:00` of every hour (macOS `StartCalendarInterval` / Linux `OnCalendar=hourly`). |
+| `status` | Show whether the OS schedule is installed and active, plus unit/log paths. |
+| `uninstall` | Disable and remove the OS-native schedule. |
+| `test-notify` | Send a sample native desktop notification. |
+
+## Optional Configuration File
+
+You can optionally create `~/.config/antigravity-limit-notifier/config.json` (on Windows: `%APPDATA%\antigravity-limit-notifier\config.json`):
+
+```json
+{
+  "agy_bin": null,
+  "tolerance_percent": 0.0,
+  "timeout_seconds": 30,
+  "sound": "default",
+  "include_buckets": [],
+  "exclude_buckets": [],
+  "notify_on_error": false
+}
+```
+
+- `tolerance_percent`: Optional buffer below the safe floor before alerting (e.g. `2.0` alerts only when more than 2 percentage points below the safe floor; `0%` remaining before reset always alerts).
+- `include_buckets` / `exclude_buckets`: Filter by bucket ID (e.g. `"gemini-weekly"`, `"gemini-5h"`, `"3p-weekly"`, `"3p-5h"`) or window (`"weekly"`, `"5h"`).
+- `sound`: Notification sound name on macOS (`"default"`, `"Ping"`, `"Basso"`, etc., or `null` for silent).
+
+## Where Schedules & Logs Live
+
+| OS | Scheduler | Unit / Task Location | Logs |
+| :--- | :--- | :--- | :--- |
+| **macOS** | `launchd` (`LaunchAgent`) | `~/Library/LaunchAgents/io.github.antigravity-limit-notifier.plist` | `~/Library/Logs/antigravity-limit-notifier/` |
+| **Linux** | `systemd --user` timer | `~/.config/systemd/user/antigravity-limit-notifier.{service,timer}` | `journalctl --user -u antigravity-limit-notifier.service` |
+| **Windows** | Task Scheduler | Task `AntigravityLimitNotifier` | — |
+
+## Running Tests
+
+```bash
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+```
+
+## License
+
+[MIT](LICENSE)
