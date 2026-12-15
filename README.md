@@ -17,6 +17,17 @@ $$\text{safe\_floor} = \frac{t_{\text{rem}}}{W}$$
 - If a bucket has not started yet (100% remaining, no active reset timer), it is treated as `OK`.
 - Checking quota via `agy usage --json` consumes **0 tokens**.
 
+## Smart Re-Alert (Anti-Spam)
+
+By default (`--notify-mode smart`), `antigravity-limit-notifier` avoids hourly notification spam while you're paused and waiting for your quota to recover:
+
+- **First dip (`OK → WARNING`):** Sends a desktop notification immediately.
+- **Paused / recovering:** Stays muted (`WARNING (muted)`) on subsequent hourly checks if you haven't consumed additional quota.
+- **Continued usage while over budget:** Re-alerts whenever your remaining quota drops by at least **0.5 percentage points** (configurable via `--realert-drop`) since the last notification, or hits **0%**.
+- **Recovery or new window:** Automatically resets state as soon as the bucket returns to `OK` or its reset window rolls over.
+
+Alternative modes are available via `--notify-mode`: `once` (alert once per dip until recovery) and `always` (stateless alert on every hourly check).
+
 ## Why It Is Efficient
 
 - **Zero background daemon:** Uses your OS-native scheduler (`launchd` on macOS, `systemd --user` timers on Linux, Task Scheduler on Windows). Between hourly checks it uses **0 MB RAM and 0% CPU**.
@@ -97,6 +108,8 @@ antigravity-limit-notifier install
 | `check --dry-run` | Print the pacing table without sending a notification. |
 | `check --json` | Emit machine-readable JSON output. |
 | `check --tolerance 2.0` | Allow a grace margin (in percentage points) below the safe floor before alerting. |
+| `check --notify-mode smart` | Alert deduplication mode: `smart` (default), `once`, or `always`. |
+| `check --realert-drop 1.0` | In `smart` mode, minimum additional % drop since the last alert to trigger a re-alert (default: `0.5`). |
 | `check --exit-on-warning` | Return exit code `1` when any bucket is below its safe floor (useful in scripts). |
 | `install` | Register and enable the OS-native recurring job (default: every 60 minutes). |
 | `install --interval-minutes 30` | Use a custom check interval in minutes. |
@@ -117,11 +130,16 @@ You can optionally create `~/.config/antigravity-limit-notifier/config.json` (on
   "sound": "default",
   "include_buckets": [],
   "exclude_buckets": [],
-  "notify_on_error": false
+  "notify_on_error": false,
+  "notify_mode": "smart",
+  "realert_drop_percent": 0.5,
+  "state_file": null
 }
 ```
 
 - `tolerance_percent`: Optional buffer below the safe floor before alerting (e.g. `2.0` alerts only when more than 2 percentage points below the safe floor; `0%` remaining before reset always alerts).
+- `notify_mode`: `"smart"` (default), `"once"`, or `"always"`.
+- `realert_drop_percent`: In `"smart"` mode, minimum additional percentage-point drop since the last alert required to send another notification (default `0.5`).
 - `include_buckets` / `exclude_buckets`: Filter by bucket ID (e.g. `"gemini-weekly"`, `"gemini-5h"`, `"3p-weekly"`, `"3p-5h"`) or window (`"weekly"`, `"5h"`).
 - `sound`: Notification sound name on macOS (`"default"`, `"Ping"`, `"Basso"`, etc., or `null` for silent).
 

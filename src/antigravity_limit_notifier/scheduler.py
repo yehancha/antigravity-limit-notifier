@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import default_log_dir
+from .state import default_state_path
 
 LAUNCHD_LABEL = "io.github.antigravity-limit-notifier"
 SYSTEMD_UNIT = "antigravity-limit-notifier"
@@ -39,6 +40,8 @@ def _build_check_args(
     agy_bin: str | None = None,
     tolerance_percent: float = 0.0,
     config_path: str | None = None,
+    notify_mode: str | None = None,
+    realert_drop_percent: float | None = None,
 ) -> list[str]:
     args = [
         python_exe or sys.executable,
@@ -51,6 +54,10 @@ def _build_check_args(
         args.extend(["--tolerance", f"{tolerance_percent:g}"])
     if config_path:
         args.extend(["--config", config_path])
+    if notify_mode and notify_mode != "smart":
+        args.extend(["--notify-mode", notify_mode])
+    if realert_drop_percent is not None:
+        args.extend(["--realert-drop", f"{realert_drop_percent:g}"])
     return args
 
 
@@ -72,6 +79,8 @@ def build_macos_plist(
     agy_bin: str | None = None,
     tolerance_percent: float = 0.0,
     config_path: str | None = None,
+    notify_mode: str | None = None,
+    realert_drop_percent: float | None = None,
     log_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Generate a launchd LaunchAgent plist dictionary."""
@@ -107,6 +116,8 @@ def build_macos_plist(
             agy_bin=agy_bin,
             tolerance_percent=tolerance_percent,
             config_path=config_path,
+            notify_mode=notify_mode,
+            realert_drop_percent=realert_drop_percent,
         ),
         "EnvironmentVariables": env,
         "RunAtLoad": run_at_load,
@@ -137,6 +148,8 @@ def install_macos_schedule(
     agy_bin: str | None = None,
     tolerance_percent: float = 0.0,
     config_path: str | None = None,
+    notify_mode: str | None = None,
+    realert_drop_percent: float | None = None,
 ) -> Path:
     plist_path = macos_plist_path()
     logs = default_log_dir()
@@ -150,6 +163,8 @@ def install_macos_schedule(
         agy_bin=agy_bin,
         tolerance_percent=tolerance_percent,
         config_path=config_path,
+        notify_mode=notify_mode,
+        realert_drop_percent=realert_drop_percent,
         log_dir=logs,
     )
     with plist_path.open("wb") as fh:
@@ -210,6 +225,7 @@ def status_macos_schedule() -> dict[str, Any]:
         "active": loaded,
         "unit_path": str(plist_path),
         "log_dir": str(default_log_dir()),
+        "state_file": str(default_state_path()),
     }
 
 
@@ -231,6 +247,8 @@ def build_linux_units(
     agy_bin: str | None = None,
     tolerance_percent: float = 0.0,
     config_path: str | None = None,
+    notify_mode: str | None = None,
+    realert_drop_percent: float | None = None,
 ) -> tuple[str, str]:
     """Generate (service_text, timer_text) for systemd --user."""
     if interval_minutes < 1:
@@ -241,6 +259,8 @@ def build_linux_units(
         agy_bin=agy_bin,
         tolerance_percent=tolerance_percent,
         config_path=config_path,
+        notify_mode=notify_mode,
+        realert_drop_percent=realert_drop_percent,
     )
     quoted_exec = " ".join(f'"{arg}"' for arg in exec_args)
     env_lines = [
@@ -296,6 +316,8 @@ def install_linux_schedule(
     agy_bin: str | None = None,
     tolerance_percent: float = 0.0,
     config_path: str | None = None,
+    notify_mode: str | None = None,
+    realert_drop_percent: float | None = None,
 ) -> Path:
     unit_dir = linux_unit_dir()
     unit_dir.mkdir(parents=True, exist_ok=True)
@@ -308,6 +330,8 @@ def install_linux_schedule(
         agy_bin=agy_bin,
         tolerance_percent=tolerance_percent,
         config_path=config_path,
+        notify_mode=notify_mode,
+        realert_drop_percent=realert_drop_percent,
     )
     service_path.write_text(service_text, encoding="utf-8")
     timer_path.write_text(timer_text, encoding="utf-8")
@@ -366,6 +390,7 @@ def status_linux_schedule() -> dict[str, Any]:
         "active": active,
         "unit_path": str(timer_path),
         "log_dir": "journalctl --user -u antigravity-limit-notifier.service",
+        "state_file": str(default_state_path()),
     }
 
 
@@ -380,6 +405,8 @@ def build_windows_task_args(
     agy_bin: str | None = None,
     tolerance_percent: float = 0.0,
     config_path: str | None = None,
+    notify_mode: str | None = None,
+    realert_drop_percent: float | None = None,
 ) -> list[str]:
     """Build Task Scheduler command arguments (works with or without `pip install`)."""
     launcher = _launcher_script()
@@ -390,6 +417,8 @@ def build_windows_task_args(
         agy_bin=agy_bin,
         tolerance_percent=tolerance_percent,
         config_path=config_path,
+        notify_mode=notify_mode,
+        realert_drop_percent=realert_drop_percent,
     )
     # Use pythonw.exe if available to avoid flashing a console window each hour.
     exe = Path(args[0])
@@ -405,6 +434,8 @@ def install_windows_schedule(
     agy_bin: str | None = None,
     tolerance_percent: float = 0.0,
     config_path: str | None = None,
+    notify_mode: str | None = None,
+    realert_drop_percent: float | None = None,
 ) -> Path:
     if interval_minutes < 1:
         raise ValueError("interval_minutes must be >= 1")
@@ -413,6 +444,8 @@ def install_windows_schedule(
         agy_bin=agy_bin,
         tolerance_percent=tolerance_percent,
         config_path=config_path,
+        notify_mode=notify_mode,
+        realert_drop_percent=realert_drop_percent,
     )
 
     task_cmd = " ".join(f'"{a}"' for a in args)
@@ -460,6 +493,7 @@ def status_windows_schedule() -> dict[str, Any]:
         "active": installed,
         "unit_path": WINDOWS_TASK_NAME,
         "log_dir": str(default_log_dir()),
+        "state_file": str(default_state_path()),
     }
 
 
@@ -476,6 +510,8 @@ def install_schedule(
     agy_bin: str | None = None,
     tolerance_percent: float = 0.0,
     config_path: str | None = None,
+    notify_mode: str | None = None,
+    realert_drop_percent: float | None = None,
 ) -> Path:
     system = platform.system()
     if system == "Darwin":
@@ -486,6 +522,8 @@ def install_schedule(
             agy_bin=agy_bin,
             tolerance_percent=tolerance_percent,
             config_path=config_path,
+            notify_mode=notify_mode,
+            realert_drop_percent=realert_drop_percent,
         )
     if system == "Linux":
         return install_linux_schedule(
@@ -494,6 +532,8 @@ def install_schedule(
             agy_bin=agy_bin,
             tolerance_percent=tolerance_percent,
             config_path=config_path,
+            notify_mode=notify_mode,
+            realert_drop_percent=realert_drop_percent,
         )
     if system == "Windows":
         return install_windows_schedule(
@@ -501,6 +541,8 @@ def install_schedule(
             agy_bin=agy_bin,
             tolerance_percent=tolerance_percent,
             config_path=config_path,
+            notify_mode=notify_mode,
+            realert_drop_percent=realert_drop_percent,
         )
     raise SchedulerError(f"Unsupported OS for scheduling: {system}")
 

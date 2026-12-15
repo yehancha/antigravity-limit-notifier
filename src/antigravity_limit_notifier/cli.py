@@ -26,9 +26,22 @@ from .scheduler import (
     schedule_status,
     uninstall_schedule,
 )
+from .state import (
+    NOTIFY_MODES,
+    apply_state_updates,
+    decide_alerts,
+    default_state_path,
+    load_state,
+    save_state,
+)
 
 
-def _format_table(assessments: list[BucketAssessment]) -> str:
+def _format_table(
+    assessments: list[BucketAssessment],
+    *,
+    suppressed_ids: set[str] | None = None,
+) -> str:
+    suppressed = suppressed_ids or set()
     headers = ("Model Group", "Window", "Remaining", "Safe Floor", "Delta", "Pace", "Resets In", "Status")
     rows: list[tuple[str, ...]] = []
     for item in assessments:
@@ -36,7 +49,12 @@ def _format_table(assessments: list[BucketAssessment]) -> str:
         delta_str = f"{item.delta_percent:+.1f}%" if item.delta_percent is not None else "-"
         pace_str = f"{item.burn_rate:.2f}x" if item.burn_rate is not None else "-"
         reset_str = format_duration_short(item.time_remaining_seconds)
-        status_str = "WARNING" if item.over_budget else "OK"
+        if not item.over_budget:
+            status_str = "OK"
+        elif item.bucket_id in suppressed:
+            status_str = "WARNING (muted)"
+        else:
+            status_str = "WARNING"
         rows.append(
             (
                 item.group_name,
@@ -64,6 +82,11 @@ def _cmd_check(args: argparse.Namespace) -> int:
     cfg = Config.load(Path(args.config) if args.config else None)
     agy_configured = args.agy_bin or cfg.agy_bin
     tolerance = args.tolerance if args.tolerance is not None else cfg.tolerance_percent
+    notify_mode = args.notify_mode or cfg.notify_mode
+    realert_drop = (
+        args.realert_drop if args.realert_drop is not None else cfg.realert_drop_percent
+    )
+    state_path = Path(args.state_file or cfg.state_file) if (args.state_file or cfg.state_file) else default_state_path()
     sound = None if args.no_sound else cfg.sound
 
     try:
@@ -89,28 +112,54 @@ def _cmd_check(args: argparse.Namespace) -> int:
                 print(f"Notification error: {notify_exc}", file=sys.stderr)
         return 2
 
+    prev_state = {} if notify_mode == "always" else load_state(state_path)
+    decision = decide_alerts(
+        assessments,
+        prev_state,
+        mode=notify_mode,
+        realert_drop_percent=realert_drop,
+    )
     warnings = [item for item in assessments if item.over_budget]
+    suppressed_ids = {item.bucket_id for item in decision.suppressed}
+
+    alert_sent = False
+    if decision.to_notify and not args.dry_run:
+        title, subtitle, body = build_warning_message(decision.to_notify)
+        try:
+            send_notification(title, subtitle, body, sound=sound)
+            alert_sent = True
+        except NotificationError as exc:
+            print(f"Notification error: {exc}", file=sys.stderr)
+            return 3
+
+    if not args.dry_run and notify_mode != "always":
+        if alert_sent or decision.cleared_ids:
+            new_state = apply_state_updates(
+                prev_state,
+                notified=decision.to_notify if alert_sent else [],
+                cleared_ids=decision.cleared_ids,
+            )
+            save_state(state_path, new_state)
 
     if args.json:
         output = {
             "checked_at": datetime.now(timezone.utc).isoformat(),
             "tolerance_percent": tolerance,
+            "notify_mode": notify_mode,
+            "realert_drop_percent": realert_drop,
             "warnings_count": len(warnings),
+            "notified_buckets": [item.bucket_id for item in decision.to_notify],
+            "suppressed_buckets": [item.bucket_id for item in decision.suppressed],
+            "alert_sent": alert_sent,
             "buckets": [item.to_dict() for item in assessments],
         }
         print(json.dumps(output, indent=2))
     elif not args.quiet:
         now_local = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
-        print(f"[{now_local}] Antigravity quota pacing check")
-        print(_format_table(assessments))
-
-    if warnings and not args.dry_run:
-        title, subtitle, body = build_warning_message(warnings)
-        try:
-            send_notification(title, subtitle, body, sound=sound)
-        except NotificationError as exc:
-            print(f"Notification error: {exc}", file=sys.stderr)
-            return 3
+        print(f"[{now_local}] Antigravity quota pacing check (mode: {notify_mode})")
+        print(_format_table(assessments, suppressed_ids=suppressed_ids))
+        if decision.suppressed and not decision.to_notify:
+            print("Notification muted: no additional quota consumed since last warning.")
 
     return 1 if (warnings and args.exit_on_warning) else 0
 
@@ -134,6 +183,8 @@ def _cmd_install(args: argparse.Namespace) -> int:
             agy_bin=agy_bin,
             tolerance_percent=tolerance,
             config_path=args.config,
+            notify_mode=args.notify_mode,
+            realert_drop_percent=args.realert_drop,
         )
     except (SchedulerError, ValueError) as exc:
         print(f"Error installing schedule: {exc}", file=sys.stderr)
@@ -174,6 +225,7 @@ def _cmd_status(args: argparse.Namespace) -> int:
         print(f"Active:    {'yes' if info['active'] else 'no'}")
         print(f"Unit path: {info['unit_path']}")
         print(f"Logs:      {info['log_dir']}")
+        print(f"State:     {info['state_file']}")
     return 0
 
 
@@ -214,6 +266,19 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Grace margin in percentage points below the safe floor before alerting (default: 0.0).",
     )
+    p_check.add_argument(
+        "--notify-mode",
+        choices=NOTIFY_MODES,
+        default=None,
+        help="Alert deduplication mode: 'smart' (default), 'once', or 'always'.",
+    )
+    p_check.add_argument(
+        "--realert-drop",
+        type=float,
+        default=None,
+        help="In smart mode, minimum additional %% drop since last alert to re-notify (default: 0.5).",
+    )
+    p_check.add_argument("--state-file", help="Override path to state.json.")
     p_check.add_argument("--dry-run", action="store_true", help="Evaluate and print without sending a desktop notification.")
     p_check.add_argument("--json", action="store_true", help="Output structured JSON.")
     p_check.add_argument("--quiet", action="store_true", help="Suppress stdout table output.")
@@ -249,6 +314,18 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=None,
         help="Grace margin in percentage points below the safe floor before alerting (default: 0.0).",
+    )
+    p_install.add_argument(
+        "--notify-mode",
+        choices=NOTIFY_MODES,
+        default=None,
+        help="Alert deduplication mode: 'smart' (default), 'once', or 'always'.",
+    )
+    p_install.add_argument(
+        "--realert-drop",
+        type=float,
+        default=None,
+        help="In smart mode, minimum additional %% drop since last alert to re-notify (default: 0.5).",
     )
     p_install.set_defaults(func=_cmd_install)
 

@@ -42,6 +42,9 @@ class Config:
     include_buckets: tuple[str, ...] = field(default_factory=tuple)
     exclude_buckets: tuple[str, ...] = field(default_factory=tuple)
     notify_on_error: bool = False
+    notify_mode: str = "smart"
+    realert_drop_percent: float = 0.5
+    state_file: str | None = None
 
     @classmethod
     def load(cls, path: Path | None = None) -> Config:
@@ -59,4 +62,7 @@ class Config:
             include_buckets=tuple(raw.get("include_buckets", ())),
             exclude_buckets=tuple(raw.get("exclude_buckets", ())),
             notify_on_error=bool(raw.get("notify_on_error", False)),
+            notify_mode=str(raw.get("notify_mode", "smart")),
+            realert_drop_percent=float(raw.get("realert_drop_percent", 0.5)),
+            state_file=raw.get("state_file"),
         )
