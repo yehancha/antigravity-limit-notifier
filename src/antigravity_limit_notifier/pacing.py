@@ -281,14 +281,16 @@ def evaluate_bucket(
     delta_fraction = remaining_fraction - safe_floor_fraction
 
     tolerance_fraction = max(0.0, tolerance_percent) / 100.0
-    threshold = max(0.0, safe_floor_fraction - tolerance_fraction)
+    deficit_fraction = safe_floor_fraction - remaining_fraction
 
     if time_remaining_seconds <= 0.0:
         over_budget = False
     elif remaining_fraction <= 0.0:
         over_budget = True
+    elif tolerance_fraction > 0.0:
+        over_budget = deficit_fraction >= (tolerance_fraction - 1e-9)
     else:
-        over_budget = remaining_fraction < threshold
+        over_budget = remaining_fraction < safe_floor_fraction
 
     elapsed_fraction = 1.0 - safe_floor_fraction
     used_fraction = 1.0 - remaining_fraction

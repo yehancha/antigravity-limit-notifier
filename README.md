@@ -14,6 +14,7 @@ $$\text{safe\_floor} = \frac{t_{\text{rem}}}{W}$$
 
 - **Example (Weekly limit, 7 days):** At the end of Day 1 ($t_{\text{rem}} = 6\text{ days}$), your remaining quota should be at or above $\frac{6}{7} \approx 85.71\%$ to stay on an even pace.
 - **Example (5-Hour limit):** Halfway through the window ($t_{\text{rem}} = 2.5\text{ hours}$), your safe floor is $50.0\%$.
+- **Warning threshold (Delta):** By default, a warning triggers when your remaining quota drops **5% or more** below the safe floor ($\text{Delta} \le -5.0\%$), or reaches `0%` before reset. Override anytime with `--tolerance` (e.g., `--tolerance 0` for strict alerting on any dip).
 - **Blocked by time:** When you are burning faster than the even pace ($r < \text{safe\_floor}$), the notifier projects when quota will hit 0% if that pace continues: $T_{\text{blocked}} = T_{\text{now}} + r \cdot \frac{t_{\text{elapsed}}}{1 - r}$. The CLI table displays `Blocked By` for each limit, while desktop notifications display only the **soonest (earliest)** blocked-by time across all active warnings.
 - **Safe to resume time:** When a bucket is below its safe floor, the notifier computes the exact time $T_{\text{resume}} = T_{\text{reset}} - r \cdot W$ when pausing lets your remaining quota $r$ catch back up to the safe floor. The CLI table displays the safe-to-resume time for each limit, while desktop notifications display a single **furthest safe-to-resume time** across all over-budget limits.
 - If a bucket has not started yet (100% remaining, no active reset timer), it is treated as `OK`.
@@ -111,7 +112,7 @@ antigravity-limit-notifier install
 | `check` | Fetch quotas, evaluate safe floors, and send a desktop notification if any bucket is over-budget. |
 | `check --dry-run` | Print the pacing table without sending a notification. |
 | `check --json` | Emit machine-readable JSON output. |
-| `check --tolerance 2.0` | Allow a grace margin (in percentage points) below the safe floor before alerting. |
+| `check --tolerance 2.0` | Minimum delta (percentage points below safe floor) required to trigger a warning (default: `5.0`). |
 | `check --notify-mode smart` | Alert deduplication mode: `smart` (default), `once`, or `always`. |
 | `check --realert-drop 1.0` | In `smart` mode, minimum additional % drop since the last alert to trigger a re-alert (default: `0.5`). |
 | `check --exit-on-warning` | Return exit code `1` when any bucket is below its safe floor (useful in scripts). |
@@ -129,7 +130,7 @@ You can optionally create `~/.config/antigravity-limit-notifier/config.json` (on
 ```json
 {
   "agy_bin": null,
-  "tolerance_percent": 0.0,
+  "tolerance_percent": 5.0,
   "timeout_seconds": 30,
   "sound": "default",
   "include_buckets": [],
@@ -141,7 +142,7 @@ You can optionally create `~/.config/antigravity-limit-notifier/config.json` (on
 }
 ```
 
-- `tolerance_percent`: Optional buffer below the safe floor before alerting (e.g. `2.0` alerts only when more than 2 percentage points below the safe floor; `0%` remaining before reset always alerts).
+- `tolerance_percent`: Minimum delta (percentage points below the safe floor) required to trigger a warning (default `5.0`, i.e. alerts at `-5.0%` or worse; set to `0.0` to alert on any dip; `0%` remaining before reset always alerts).
 - `notify_mode`: `"smart"` (default), `"once"`, or `"always"`.
 - `realert_drop_percent`: In `"smart"` mode, minimum additional percentage-point drop since the last alert required to send another notification (default `0.5`).
 - `include_buckets` / `exclude_buckets`: Filter by bucket ID (e.g. `"gemini-weekly"`, `"gemini-5h"`, `"3p-weekly"`, `"3p-5h"`) or window (`"weekly"`, `"5h"`).

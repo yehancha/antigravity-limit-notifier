@@ -218,7 +218,6 @@ def _cmd_check(args: argparse.Namespace) -> int:
 def _cmd_install(args: argparse.Namespace) -> int:
     cfg = Config.load(Path(args.config) if args.config else None)
     agy_configured = args.agy_bin or cfg.agy_bin
-    tolerance = args.tolerance if args.tolerance is not None else cfg.tolerance_percent
 
     try:
         agy_bin = resolve_agy_binary(agy_configured)
@@ -232,7 +231,7 @@ def _cmd_install(args: argparse.Namespace) -> int:
             on_the_hour=args.on_the_hour,
             run_at_load=not args.no_run_at_load,
             agy_bin=agy_bin,
-            tolerance_percent=tolerance,
+            tolerance_percent=args.tolerance,
             config_path=args.config,
             notify_mode=args.notify_mode,
             realert_drop_percent=args.realert_drop,
@@ -315,7 +314,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--tolerance",
         type=float,
         default=None,
-        help="Grace margin in percentage points below the safe floor before alerting (default: 0.0).",
+        help="Minimum delta (percentage points below safe floor) to trigger a warning (default: 5.0).",
     )
     p_check.add_argument(
         "--notify-mode",
@@ -364,7 +363,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--tolerance",
         type=float,
         default=None,
-        help="Grace margin in percentage points below the safe floor before alerting (default: 0.0).",
+        help="Minimum delta (percentage points below safe floor) to trigger a warning (default: 5.0).",
     )
     p_install.add_argument(
         "--notify-mode",

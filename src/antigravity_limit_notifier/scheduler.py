@@ -38,7 +38,7 @@ def _build_check_args(
     python_exe: str | None = None,
     entry_args: list[str] | None = None,
     agy_bin: str | None = None,
-    tolerance_percent: float = 0.0,
+    tolerance_percent: float | None = None,
     config_path: str | None = None,
     notify_mode: str | None = None,
     realert_drop_percent: float | None = None,
@@ -50,7 +50,7 @@ def _build_check_args(
     ]
     if agy_bin:
         args.extend(["--agy-bin", agy_bin])
-    if tolerance_percent > 0.0:
+    if tolerance_percent is not None:
         args.extend(["--tolerance", f"{tolerance_percent:g}"])
     if config_path:
         args.extend(["--config", config_path])
@@ -77,7 +77,7 @@ def build_macos_plist(
     run_at_load: bool = True,
     python_exe: str | None = None,
     agy_bin: str | None = None,
-    tolerance_percent: float = 0.0,
+    tolerance_percent: float | None = None,
     config_path: str | None = None,
     notify_mode: str | None = None,
     realert_drop_percent: float | None = None,
@@ -146,7 +146,7 @@ def install_macos_schedule(
     on_the_hour: bool = False,
     run_at_load: bool = True,
     agy_bin: str | None = None,
-    tolerance_percent: float = 0.0,
+    tolerance_percent: float | None = None,
     config_path: str | None = None,
     notify_mode: str | None = None,
     realert_drop_percent: float | None = None,
@@ -245,7 +245,7 @@ def build_linux_units(
     on_the_hour: bool = False,
     python_exe: str | None = None,
     agy_bin: str | None = None,
-    tolerance_percent: float = 0.0,
+    tolerance_percent: float | None = None,
     config_path: str | None = None,
     notify_mode: str | None = None,
     realert_drop_percent: float | None = None,
@@ -314,7 +314,7 @@ def install_linux_schedule(
     interval_minutes: int = 60,
     on_the_hour: bool = False,
     agy_bin: str | None = None,
-    tolerance_percent: float = 0.0,
+    tolerance_percent: float | None = None,
     config_path: str | None = None,
     notify_mode: str | None = None,
     realert_drop_percent: float | None = None,
@@ -403,7 +403,7 @@ def build_windows_task_args(
     *,
     python_exe: str | None = None,
     agy_bin: str | None = None,
-    tolerance_percent: float = 0.0,
+    tolerance_percent: float | None = None,
     config_path: str | None = None,
     notify_mode: str | None = None,
     realert_drop_percent: float | None = None,
@@ -432,7 +432,7 @@ def install_windows_schedule(
     *,
     interval_minutes: int = 60,
     agy_bin: str | None = None,
-    tolerance_percent: float = 0.0,
+    tolerance_percent: float | None = None,
     config_path: str | None = None,
     notify_mode: str | None = None,
     realert_drop_percent: float | None = None,
@@ -508,7 +508,7 @@ def install_schedule(
     on_the_hour: bool = False,
     run_at_load: bool = True,
     agy_bin: str | None = None,
-    tolerance_percent: float = 0.0,
+    tolerance_percent: float | None = None,
     config_path: str | None = None,
     notify_mode: str | None = None,
     realert_drop_percent: float | None = None,

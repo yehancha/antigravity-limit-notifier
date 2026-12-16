@@ -31,12 +31,15 @@ def default_log_dir() -> Path:
     return base / "antigravity-limit-notifier"
 
 
+DEFAULT_TOLERANCE_PERCENT = 5.0
+
+
 @dataclass(frozen=True)
 class Config:
     """Runtime configuration with safe zero-config defaults."""
 
     agy_bin: str | None = None
-    tolerance_percent: float = 0.0
+    tolerance_percent: float = DEFAULT_TOLERANCE_PERCENT
     timeout_seconds: int = 30
     sound: str | None = "default"
     include_buckets: tuple[str, ...] = field(default_factory=tuple)
@@ -56,7 +59,7 @@ class Config:
         raw: dict[str, Any] = json.loads(cfg_path.read_text(encoding="utf-8"))
         return cls(
             agy_bin=raw.get("agy_bin"),
-            tolerance_percent=float(raw.get("tolerance_percent", 0.0)),
+            tolerance_percent=float(raw.get("tolerance_percent", DEFAULT_TOLERANCE_PERCENT)),
             timeout_seconds=int(raw.get("timeout_seconds", 30)),
             sound=raw.get("sound", "default"),
             include_buckets=tuple(raw.get("include_buckets", ())),

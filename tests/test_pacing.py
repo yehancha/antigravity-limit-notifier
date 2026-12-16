@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 from datetime import datetime, timedelta, timezone
 
+from antigravity_limit_notifier.config import Config, DEFAULT_TOLERANCE_PERCENT
 from antigravity_limit_notifier.pacing import (
     earliest_blocked_by_time,
     evaluate_bucket,
@@ -69,23 +70,33 @@ class PacingMathTests(unittest.TestCase):
         self.assertTrue(res_warn.over_budget)
 
     def test_tolerance_grace_margin(self) -> None:
+        self.assertEqual(DEFAULT_TOLERANCE_PERCENT, 5.0)
+        self.assertEqual(Config().tolerance_percent, 5.0)
+
         now = datetime(2026, 12, 16, 12, 0, 0, tzinfo=timezone.utc)
         reset_time = now + timedelta(hours=2, minutes=30)
         bucket = {
             "id": "gemini-5h",
             "name": "Five Hour Limit Remaining",
             "window": "5h",
-            "remaining_fraction": 0.485,  # 1.5% below 50% floor
+            "remaining_fraction": 0.451,  # -4.9% below 50% floor
             "reset_time": reset_time.isoformat(),
         }
         res_strict = evaluate_bucket(
             group_name="Gemini Models", bucket=bucket, now=now, tolerance_percent=0.0
         )
-        res_tolerant = evaluate_bucket(
-            group_name="Gemini Models", bucket=bucket, now=now, tolerance_percent=2.0
+        res_default_ok = evaluate_bucket(
+            group_name="Gemini Models", bucket=bucket, now=now, tolerance_percent=5.0
         )
         self.assertTrue(res_strict.over_budget)
-        self.assertFalse(res_tolerant.over_budget)
+        self.assertFalse(res_default_ok.over_budget)
+
+        # Exact -5.0% delta ("5% or more") triggers warning
+        bucket_exact_5 = {**bucket, "remaining_fraction": 0.45}
+        res_exact_5 = evaluate_bucket(
+            group_name="Gemini Models", bucket=bucket_exact_5, now=now, tolerance_percent=5.0
+        )
+        self.assertTrue(res_exact_5.over_budget)
 
         # Exhausted (0%) is always over budget while time remains, even with tolerance
         bucket_zero = {**bucket, "remaining_fraction": 0.0}
