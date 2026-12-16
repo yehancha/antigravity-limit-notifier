@@ -14,6 +14,7 @@ $$\text{safe\_floor} = \frac{t_{\text{rem}}}{W}$$
 
 - **Example (Weekly limit, 7 days):** At the end of Day 1 ($t_{\text{rem}} = 6\text{ days}$), your remaining quota should be at or above $\frac{6}{7} \approx 85.71\%$ to stay on an even pace.
 - **Example (5-Hour limit):** Halfway through the window ($t_{\text{rem}} = 2.5\text{ hours}$), your safe floor is $50.0\%$.
+- **Blocked by time:** When you are burning faster than the even pace ($r < \text{safe\_floor}$), the notifier projects when quota will hit 0% if that pace continues: $T_{\text{blocked}} = T_{\text{now}} + r \cdot \frac{t_{\text{elapsed}}}{1 - r}$. The CLI table displays `Blocked By` for each limit, while desktop notifications display only the **soonest (earliest)** blocked-by time across all active warnings.
 - **Safe to resume time:** When a bucket is below its safe floor, the notifier computes the exact time $T_{\text{resume}} = T_{\text{reset}} - r \cdot W$ when pausing lets your remaining quota $r$ catch back up to the safe floor. The CLI table displays the safe-to-resume time for each limit, while desktop notifications display a single **furthest safe-to-resume time** across all over-budget limits.
 - If a bucket has not started yet (100% remaining, no active reset timer), it is treated as `OK`.
 - Checking quota via `agy usage --json` consumes **0 tokens**.
@@ -61,12 +62,13 @@ Example output:
 
 ```text
 [2026-12-16 01:18:00 UTC] Antigravity quota pacing check (mode: smart)
-Model Group            Window  Remaining  Safe Floor  Delta  Pace   Resets In  Safe Resume       Status
----------------------  ------  ---------  ----------  -----  -----  ---------  ----------------  -------
-Gemini Models          weekly  75.9%      83.4%       -7.6%  1.46x  5d 20h     2:00 PM (12h 42m)  WARNING
-Gemini Models          5h      63.9%      64.7%       -0.8%  1.02x  3h 14m     1:21 AM (3m)       WARNING
-Claude and GPT models  weekly  100.0%     -           -      -      -          Now                OK
-Claude and GPT models  5h      100.0%     -           -      -      -          Now                OK
+Model Group            Window  Remaining  Safe Floor  Delta  Pace   Resets In  Blocked By                Safe Resume        Status
+---------------------  ------  ---------  ----------  -----  -----  ---------  ------------------------  -----------------  -------
+Gemini Models          weekly  75.9%      83.4%       -7.6%  1.46x  5d 20h     Dec 19, 10:15 PM (3d 20h) 2:00 PM (12h 42m)  WARNING
+Gemini Models          5h      63.9%      64.7%       -0.8%  1.02x  3h 14m     4:29 AM (3h 11m)          1:21 AM (3m)       WARNING
+Claude and GPT models  weekly  100.0%     -           -      -      -          -                         Now                OK
+Claude and GPT models  5h      100.0%     -           -      -      -          -                         Now                OK
+Earliest blocked by (at current pace): 4:29 AM
 Safe to resume (all limits): 2:00 PM
 ```
 

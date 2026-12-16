@@ -5,11 +5,12 @@ from __future__ import annotations
 import platform
 import shutil
 import subprocess
-from datetime import datetime
+from datetime import datetime, timezone
 from xml.sax.saxutils import escape as xml_escape
 
 from .pacing import (
     BucketAssessment,
+    earliest_blocked_by_time,
     format_local_time,
     furthest_safe_resume_time,
 )
@@ -27,18 +28,32 @@ def build_warning_message(
 ) -> tuple[str, str, str]:
     """Build (title, subtitle, body) summarizing over-budget quota buckets.
 
-    When multiple limits are over budget, the notification displays a single
-    'Safe to resume' time equal to the furthest (latest) safe time across all
-    active warnings.
+    Across all active warnings, the notification includes:
+      - A single 'Blocked by' time: the soonest (earliest) projected block time.
+      - A single 'Safe to resume' time: the furthest (latest) safe-to-resume time.
     """
     title = "Antigravity Quota Pace Warning"
     count = len(warnings)
-    resume_dt = furthest_safe_resume_time(all_warnings if all_warnings is not None else warnings)
-    resume_suffix = (
-        f"Safe to resume: {format_local_time(resume_dt, now=now)}"
+    scope = all_warnings if all_warnings is not None else warnings
+    now_ref = now or datetime.now(timezone.utc)
+
+    blocked_dt = earliest_blocked_by_time(scope)
+    if blocked_dt is not None:
+        if (blocked_dt - now_ref).total_seconds() <= 0.0:
+            blocked_label = "Blocked by: Now"
+        else:
+            blocked_label = f"Blocked by: {format_local_time(blocked_dt, now=now_ref)}"
+    else:
+        blocked_label = ""
+
+    resume_dt = furthest_safe_resume_time(scope)
+    resume_label = (
+        f"Safe to resume: {format_local_time(resume_dt, now=now_ref)}"
         if resume_dt is not None
         else ""
     )
+
+    timing_parts = [p for p in (blocked_label, resume_label) if p]
 
     if count == 1:
         w = warnings[0]
@@ -47,7 +62,7 @@ def build_warning_message(
         deficit = abs(w.delta_percent or 0.0)
         pace = f", {w.burn_rate:.1f}x pace" if w.burn_rate is not None else ""
         base = f"{w.remaining_percent:.1f}% left vs {floor:.1f}% floor (-{deficit:.1f}%{pace})."
-        body = f"{base} {resume_suffix}." if resume_suffix else base
+        body = f"{base} {' • '.join(timing_parts)}." if timing_parts else base
         return title, subtitle, body
 
     subtitle = f"{count} limits below safe floor"
@@ -55,8 +70,7 @@ def build_warning_message(
     for w in warnings:
         floor = w.safe_floor_percent or 0.0
         parts.append(f"{w.short_label}: {w.remaining_percent:.1f}% vs {floor:.1f}%")
-    if resume_suffix:
-        parts.append(resume_suffix)
+    parts.extend(timing_parts)
     body = " • ".join(parts)
     return title, subtitle, body
 

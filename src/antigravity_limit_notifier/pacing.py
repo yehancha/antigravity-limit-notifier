@@ -51,6 +51,8 @@ class BucketAssessment:
     over_budget: bool
     safe_resume_at: datetime | None = None
     safe_resume_in_seconds: float | None = None
+    blocked_by_at: datetime | None = None
+    blocked_in_seconds: float | None = None
 
     @property
     def remaining_percent(self) -> float:
@@ -106,6 +108,14 @@ class BucketAssessment:
             "safe_resume_in_seconds": (
                 round(self.safe_resume_in_seconds, 1)
                 if self.safe_resume_in_seconds is not None
+                else None
+            ),
+            "blocked_by_at": (
+                self.blocked_by_at.isoformat() if self.blocked_by_at else None
+            ),
+            "blocked_in_seconds": (
+                round(self.blocked_in_seconds, 1)
+                if self.blocked_in_seconds is not None
                 else None
             ),
             "over_budget": self.over_budget,
@@ -294,6 +304,26 @@ def evaluate_bucket(
         safe_resume_in_seconds = wait_seconds
         safe_resume_at = now_utc + timedelta(seconds=wait_seconds)
 
+    # Projected Blocked-by time: if usage continues at the current average pace
+    # (used_fraction / elapsed_seconds), remaining hits 0 in remaining * elapsed / used.
+    # Only occurs before reset when remaining_fraction < safe_floor_fraction.
+    blocked_by_at: datetime | None = None
+    blocked_in_seconds: float | None = None
+    elapsed_seconds = window_seconds - time_remaining_seconds
+    if time_remaining_seconds > 0.0:
+        if remaining_fraction <= 0.0:
+            blocked_in_seconds = 0.0
+            blocked_by_at = now_utc
+        elif (
+            remaining_fraction < safe_floor_fraction
+            and elapsed_seconds > 0.0
+            and used_fraction > 0.0
+        ):
+            projected_sec = remaining_fraction * (elapsed_seconds / used_fraction)
+            if projected_sec < time_remaining_seconds:
+                blocked_in_seconds = max(0.0, projected_sec)
+                blocked_by_at = now_utc + timedelta(seconds=blocked_in_seconds)
+
     return BucketAssessment(
         group_name=group_name,
         bucket_id=bucket_id,
@@ -309,6 +339,8 @@ def evaluate_bucket(
         over_budget=over_budget,
         safe_resume_at=safe_resume_at,
         safe_resume_in_seconds=safe_resume_in_seconds,
+        blocked_by_at=blocked_by_at,
+        blocked_in_seconds=blocked_in_seconds,
     )
 
 
@@ -354,6 +386,12 @@ def furthest_safe_resume_time(assessments: list[BucketAssessment]) -> datetime |
     """Return the latest (furthest) safe-to-resume timestamp across assessments."""
     times = [a.safe_resume_at for a in assessments if a.over_budget and a.safe_resume_at is not None]
     return max(times) if times else None
+
+
+def earliest_blocked_by_time(assessments: list[BucketAssessment]) -> datetime | None:
+    """Return the soonest (earliest) projected blocked-by timestamp across assessments."""
+    times = [a.blocked_by_at for a in assessments if a.blocked_by_at is not None]
+    return min(times) if times else None
 
 
 def format_local_time(dt: datetime, *, now: datetime | None = None) -> str:

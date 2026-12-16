@@ -68,14 +68,47 @@ class NotifierTests(unittest.TestCase):
         self.assertEqual(subtitle, "2 limits below safe floor")
         self.assertIn("Gemini (Weekly)", body)
         self.assertIn("Gemini (5h)", body)
+        self.assertIn("Blocked by: Now", body)
         self.assertIn("Safe to resume: 8:00 PM", body)
         self.assertNotIn("5:00 PM", body)
 
         # Even if only w_weekly triggers a notification while w_5h is muted in all_warnings,
-        # the notification still reports the furthest safe time across all active warnings (8:00 PM).
+        # the notification still reports the earliest blocked-by and furthest safe resume across all warnings.
         _, _, single_body = build_warning_message([w_weekly], all_warnings=[w_weekly, w_5h], now=now)
+        self.assertIn("Blocked by: Now", single_body)
         self.assertIn("Safe to resume: 8:00 PM", single_body)
         self.assertNotIn("5:00 PM", single_body)
+
+    def test_multi_warning_earliest_blocked_by_time(self) -> None:
+        local_tz = datetime.now().astimezone().tzinfo
+        now = datetime(2026, 12, 16, 12, 0, 0, tzinfo=local_tz)  # 12:00 PM local
+        # Weekly: 28h elapsed, 75% left -> blocks in 84h (Dec 20, 12:00 AM)
+        w_weekly = evaluate_bucket(
+            group_name="Gemini Models",
+            bucket={
+                "id": "gemini-weekly",
+                "name": "Weekly",
+                "window": "weekly",
+                "remaining_fraction": 0.75,
+                "reset_time": (now + timedelta(hours=140)).isoformat(),
+            },
+            now=now,
+        )
+        # 5h: 1h elapsed, 50% left -> blocks in 1h (1:00 PM)
+        w_5h = evaluate_bucket(
+            group_name="Gemini Models",
+            bucket={
+                "id": "gemini-5h",
+                "name": "5h",
+                "window": "5h",
+                "remaining_fraction": 0.50,
+                "reset_time": (now + timedelta(hours=4)).isoformat(),
+            },
+            now=now,
+        )
+        _, _, body = build_warning_message([w_weekly, w_5h], now=now)
+        self.assertIn("Blocked by: 1:00 PM", body)
+        self.assertNotIn("Dec 20", body)
 
     def test_macos_command_passes_arguments_safely(self) -> None:
         cmd = build_macos_command('Title "quoted"', "Sub", "Body 'test'", sound="default")

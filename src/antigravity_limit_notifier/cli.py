@@ -15,6 +15,7 @@ from .notifier import NotificationError, build_warning_message, send_notificatio
 from .pacing import (
     BucketAssessment,
     QuotaFetchError,
+    earliest_blocked_by_time,
     evaluate_usage_payload,
     fetch_usage_payload,
     format_duration_short,
@@ -53,6 +54,7 @@ def _format_table(
         "Delta",
         "Pace",
         "Resets In",
+        "Blocked By",
         "Safe Resume",
         "Status",
     )
@@ -62,6 +64,15 @@ def _format_table(
         delta_str = f"{item.delta_percent:+.1f}%" if item.delta_percent is not None else "-"
         pace_str = f"{item.burn_rate:.2f}x" if item.burn_rate is not None else "-"
         reset_str = format_duration_short(item.time_remaining_seconds)
+        if item.blocked_by_at is not None:
+            if item.blocked_in_seconds is not None and item.blocked_in_seconds <= 0.0:
+                blocked_str = "Now"
+            else:
+                b_when = format_local_time(item.blocked_by_at, now=now)
+                b_wait = format_duration_short(item.blocked_in_seconds)
+                blocked_str = f"{b_when} ({b_wait})"
+        else:
+            blocked_str = "-"
         if item.over_budget and item.safe_resume_at is not None:
             when_str = format_local_time(item.safe_resume_at, now=now)
             wait_str = format_duration_short(item.safe_resume_in_seconds)
@@ -83,6 +94,7 @@ def _format_table(
                 delta_str,
                 pace_str,
                 reset_str,
+                blocked_str,
                 resume_str,
                 status_str,
             )
@@ -142,6 +154,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
     warnings = [item for item in assessments if item.over_budget]
     suppressed_ids = {item.bucket_id for item in decision.suppressed}
     now_utc = datetime.now(timezone.utc)
+    earliest_blocked = earliest_blocked_by_time(warnings)
     furthest_resume = furthest_safe_resume_time(warnings)
 
     alert_sent = False
@@ -175,6 +188,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
             "notify_mode": notify_mode,
             "realert_drop_percent": realert_drop,
             "warnings_count": len(warnings),
+            "earliest_blocked_by_at": earliest_blocked.isoformat() if earliest_blocked else None,
             "furthest_safe_resume_at": furthest_resume.isoformat() if furthest_resume else None,
             "notified_buckets": [item.bucket_id for item in decision.to_notify],
             "suppressed_buckets": [item.bucket_id for item in decision.suppressed],
@@ -186,6 +200,13 @@ def _cmd_check(args: argparse.Namespace) -> int:
         now_local = now_utc.astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
         print(f"[{now_local}] Antigravity quota pacing check (mode: {notify_mode})")
         print(_format_table(assessments, suppressed_ids=suppressed_ids, now=now_utc))
+        if earliest_blocked is not None:
+            blocked_display = (
+                "Now"
+                if (earliest_blocked - now_utc).total_seconds() <= 0.0
+                else format_local_time(earliest_blocked, now=now_utc)
+            )
+            print(f"Earliest blocked by (at current pace): {blocked_display}")
         if furthest_resume is not None:
             print(f"Safe to resume (all limits): {format_local_time(furthest_resume, now=now_utc)}")
         if decision.suppressed and not decision.to_notify:

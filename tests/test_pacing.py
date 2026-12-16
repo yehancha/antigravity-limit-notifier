@@ -6,6 +6,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from antigravity_limit_notifier.pacing import (
+    earliest_blocked_by_time,
     evaluate_bucket,
     evaluate_usage_payload,
     format_duration_short,
@@ -272,6 +273,71 @@ class PacingMathTests(unittest.TestCase):
 
         later = now + timedelta(days=2, hours=1)
         self.assertEqual(format_local_time(later, now=now), "Dec 18, 5:00 PM")
+
+    def test_blocked_by_math_and_earliest(self) -> None:
+        """Weekly (168h): 28h elapsed (140h left), 75% remaining => 25% used in 28h => blocks in 84h."""
+        now = datetime(2026, 12, 16, 12, 0, 0, tzinfo=timezone.utc)
+        w_weekly = evaluate_bucket(
+            group_name="Gemini Models",
+            bucket={
+                "id": "gemini-weekly",
+                "name": "Weekly",
+                "window": "weekly",
+                "remaining_fraction": 0.75,
+                "reset_time": (now + timedelta(hours=140)).isoformat(),
+            },
+            now=now,
+        )
+        self.assertAlmostEqual(w_weekly.blocked_in_seconds, 84 * 3600, places=3)
+        self.assertEqual(w_weekly.blocked_by_at, now + timedelta(hours=84))
+
+        # 5h window: 1h elapsed (4h left), 50% remaining => 50% used in 1h => blocks in 1h
+        w_5h = evaluate_bucket(
+            group_name="Gemini Models",
+            bucket={
+                "id": "gemini-5h",
+                "name": "5h",
+                "window": "5h",
+                "remaining_fraction": 0.50,
+                "reset_time": (now + timedelta(hours=4)).isoformat(),
+            },
+            now=now,
+        )
+        self.assertAlmostEqual(w_5h.blocked_in_seconds, 3600.0, places=3)
+        self.assertEqual(w_5h.blocked_by_at, now + timedelta(hours=1))
+
+        # Earliest blocked-by across both is 5h (+1h), NOT weekly (+84h)
+        self.assertEqual(earliest_blocked_by_time([w_weekly, w_5h]), now + timedelta(hours=1))
+
+        # Safe bucket (remaining >= safe_floor) => won't block before reset => None
+        w_ok = evaluate_bucket(
+            group_name="Gemini Models",
+            bucket={
+                "id": "gemini-weekly",
+                "name": "Weekly",
+                "window": "weekly",
+                "remaining_fraction": 0.90,
+                "reset_time": (now + timedelta(hours=140)).isoformat(),
+            },
+            now=now,
+        )
+        self.assertIsNone(w_ok.blocked_by_at)
+        self.assertIsNone(w_ok.blocked_in_seconds)
+
+        # Already exhausted (0%) => blocked right now (0s)
+        w_zero = evaluate_bucket(
+            group_name="Gemini Models",
+            bucket={
+                "id": "gemini-5h",
+                "name": "5h",
+                "window": "5h",
+                "remaining_fraction": 0.0,
+                "reset_time": (now + timedelta(hours=3)).isoformat(),
+            },
+            now=now,
+        )
+        self.assertEqual(w_zero.blocked_in_seconds, 0.0)
+        self.assertEqual(w_zero.blocked_by_at, now)
 
 
 if __name__ == "__main__":
