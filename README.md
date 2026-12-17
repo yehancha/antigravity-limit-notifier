@@ -6,6 +6,16 @@ It checks every active Antigravity quota window (Weekly and 5-Hour limits across
 
 > **Note:** This is an unofficial community tool and is not affiliated with, endorsed by, or supported by Google.
 
+## Preview
+
+**Desktop notification** (when a quota window drops below its safe-floor threshold):
+
+<img src="docs/images/notification-preview.png" alt="Desktop notification showing quota pace warning, projected blocked-by time, and safe-to-resume time" width="420">
+
+**CLI pacing check** (`antigravity-limit-notifier check --dry-run`):
+
+![CLI pacing check output showing remaining quota, safe floor, delta, pace, blocked-by time, and safe-resume time](docs/images/cli-output.png)
+
 ## How the Safe Floor Works
 
 For any quota window of duration $W$ (e.g., 7 days for `weekly`, 5 hours for `5h`) with remaining time until reset $t_{\text{rem}}$:
@@ -161,6 +171,16 @@ You can optionally create `~/.config/antigravity-limit-notifier/config.json` (on
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
+
+## Contributing
+
+Contributions, bug reports, and feature ideas are welcome!
+
+- **Cross-platform testing:** This tool has been tested primarily on **macOS** (`launchd` + `osascript`). Feedback, bug reports, and pull requests from **Linux** (`systemd --user` + `notify-send`) and **Windows** (Task Scheduler + PowerShell toast) users are especially appreciated.
+- **Zero-dependency design:** Please keep the runtime free of third-party Python dependencies (standard library only, Python 3.9+).
+- **Before opening a PR:** Run the test suite (`PYTHONPATH=src python3 -m unittest discover -s tests -v`) and add unit tests for any new pacing, notification, state, or scheduler behavior.
+
+Open an [issue](https://github.com/yehancha/antigravity-limit-notifier/issues) to discuss larger changes or submit a pull request directly.
 
 ## License
 
