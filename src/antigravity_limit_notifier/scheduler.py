@@ -1,4 +1,4 @@
-"""OS-native hourly scheduler management (macOS launchd, Linux systemd, Windows Task Scheduler)."""
+"""OS-native recurring scheduler management (macOS launchd, Linux systemd, Windows Task Scheduler)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from .state import default_state_path
 LAUNCHD_LABEL = "io.github.antigravity-limit-notifier"
 SYSTEMD_UNIT = "antigravity-limit-notifier"
 WINDOWS_TASK_NAME = "AntigravityLimitNotifier"
+DEFAULT_INTERVAL_MINUTES = 10
 
 
 class SchedulerError(RuntimeError):
@@ -72,7 +73,7 @@ def macos_plist_path() -> Path:
 
 def build_macos_plist(
     *,
-    interval_minutes: int = 60,
+    interval_minutes: int = DEFAULT_INTERVAL_MINUTES,
     on_the_hour: bool = False,
     run_at_load: bool = True,
     python_exe: str | None = None,
@@ -142,7 +143,7 @@ def _macos_gui_domain() -> str:
 
 def install_macos_schedule(
     *,
-    interval_minutes: int = 60,
+    interval_minutes: int = DEFAULT_INTERVAL_MINUTES,
     on_the_hour: bool = False,
     run_at_load: bool = True,
     agy_bin: str | None = None,
@@ -241,7 +242,7 @@ def linux_unit_dir() -> Path:
 
 def build_linux_units(
     *,
-    interval_minutes: int = 60,
+    interval_minutes: int = DEFAULT_INTERVAL_MINUTES,
     on_the_hour: bool = False,
     python_exe: str | None = None,
     agy_bin: str | None = None,
@@ -311,7 +312,7 @@ def build_linux_units(
 
 def install_linux_schedule(
     *,
-    interval_minutes: int = 60,
+    interval_minutes: int = DEFAULT_INTERVAL_MINUTES,
     on_the_hour: bool = False,
     agy_bin: str | None = None,
     tolerance_percent: float | None = None,
@@ -430,7 +431,7 @@ def build_windows_task_args(
 
 def install_windows_schedule(
     *,
-    interval_minutes: int = 60,
+    interval_minutes: int = DEFAULT_INTERVAL_MINUTES,
     agy_bin: str | None = None,
     tolerance_percent: float | None = None,
     config_path: str | None = None,
@@ -504,7 +505,7 @@ def status_windows_schedule() -> dict[str, Any]:
 
 def install_schedule(
     *,
-    interval_minutes: int = 60,
+    interval_minutes: int = DEFAULT_INTERVAL_MINUTES,
     on_the_hour: bool = False,
     run_at_load: bool = True,
     agy_bin: str | None = None,

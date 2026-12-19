@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "antigravity-limit-notifier"
 version = "0.1.0"
-description = "Lightweight, zero-dependency hourly quota pacing notifier for Google Antigravity models."
+description = "Lightweight, zero-dependency quota pacing notifier for Google Antigravity models."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.9"

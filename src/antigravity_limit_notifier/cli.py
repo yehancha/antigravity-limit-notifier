@@ -24,6 +24,7 @@ from .pacing import (
     resolve_agy_binary,
 )
 from .scheduler import (
+    DEFAULT_INTERVAL_MINUTES,
     SchedulerError,
     install_schedule,
     schedule_status,
@@ -285,7 +286,7 @@ def _cmd_test_notify(args: argparse.Namespace) -> int:
         send_notification(
             "Antigravity Quota Pace Warning",
             "Test notification",
-            "Notifications are working. Hourly pacing alerts will appear like this.",
+            "Notifications are working. Quota pacing alerts will appear like this.",
             sound=sound,
         )
     except NotificationError as exc:
@@ -298,7 +299,7 @@ def _cmd_test_notify(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="antigravity-limit-notifier",
-        description="Lightweight hourly quota pacing notifier for Google Antigravity models.",
+        description="Lightweight quota pacing notifier for Google Antigravity models.",
     )
     parser.add_argument(
         "--version",
@@ -344,8 +345,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_install.add_argument(
         "--interval-minutes",
         type=int,
-        default=60,
-        help="Check interval in minutes (default: 60).",
+        default=DEFAULT_INTERVAL_MINUTES,
+        help=f"Check interval in minutes (default: {DEFAULT_INTERVAL_MINUTES}).",
     )
     p_install.add_argument(
         "--on-the-hour",

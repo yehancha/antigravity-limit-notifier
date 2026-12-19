@@ -9,6 +9,7 @@ from unittest import mock
 
 from antigravity_limit_notifier import scheduler
 from antigravity_limit_notifier.scheduler import (
+    DEFAULT_INTERVAL_MINUTES,
     LAUNCHD_LABEL,
     build_linux_units,
     build_macos_plist,
@@ -17,15 +18,15 @@ from antigravity_limit_notifier.scheduler import (
 
 
 class SchedulerTests(unittest.TestCase):
-    def test_macos_plist_default_hourly(self) -> None:
+    def test_macos_plist_default_interval(self) -> None:
+        self.assertEqual(DEFAULT_INTERVAL_MINUTES, 10)
         plist = build_macos_plist(
-            interval_minutes=60,
             python_exe="/usr/bin/python3",
             agy_bin="/Users/tester/.gemini/bin/agy",
             log_dir=Path("/tmp/test-logs"),
         )
         self.assertEqual(plist["Label"], LAUNCHD_LABEL)
-        self.assertEqual(plist["StartInterval"], 3600)
+        self.assertEqual(plist["StartInterval"], 600)
         self.assertNotIn("StartCalendarInterval", plist)
         self.assertTrue(plist["RunAtLoad"])
         self.assertEqual(plist["ProcessType"], "Background")
@@ -43,13 +44,12 @@ class SchedulerTests(unittest.TestCase):
 
     def test_linux_systemd_units(self) -> None:
         service, timer = build_linux_units(
-            interval_minutes=60,
             python_exe="/usr/bin/python3",
             agy_bin="/home/tester/.gemini/bin/agy",
         )
         self.assertIn("Type=oneshot", service)
         self.assertIn("Nice=10", service)
-        self.assertIn("OnUnitActiveSec=60m", timer)
+        self.assertIn("OnUnitActiveSec=10m", timer)
         self.assertIn("Persistent=true", timer)
 
         _, timer_hourly = build_linux_units(on_the_hour=True, python_exe="/usr/bin/python3")

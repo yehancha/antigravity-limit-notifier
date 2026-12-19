@@ -1,6 +1,6 @@
 # antigravity-limit-notifier
 
-A lightweight, zero-dependency hourly quota pacing notifier for **Google Antigravity** models.
+A lightweight, zero-dependency quota pacing notifier for **Google Antigravity** models (checks every 10 minutes by default).
 
 It checks every active Antigravity quota window (Weekly and 5-Hour limits across Gemini and partner model groups) and sends a native desktop notification whenever your remaining quota drops below the **even-usage safe floor**—so you can pace usage and avoid hitting a blocker before reset.
 
@@ -32,18 +32,18 @@ $$\text{safe\_floor} = \frac{t_{\text{rem}}}{W}$$
 
 ## Smart Re-Alert (Anti-Spam)
 
-By default (`--notify-mode smart`), `antigravity-limit-notifier` avoids hourly notification spam while you're paused and waiting for your quota to recover:
+By default (`--notify-mode smart`), `antigravity-limit-notifier` avoids repeat notification spam while you're paused and waiting for your quota to recover:
 
 - **First dip (`OK → WARNING`):** Sends a desktop notification immediately.
-- **Paused / recovering:** Stays muted (`WARNING (muted)`) on subsequent hourly checks if you haven't consumed additional quota.
+- **Paused / recovering:** Stays muted (`WARNING (muted)`) on subsequent checks if you haven't consumed additional quota.
 - **Continued usage while over budget:** Re-alerts whenever your remaining quota drops by at least **0.5 percentage points** (configurable via `--realert-drop`) since the last notification, or hits **0%**.
 - **Recovery or new window:** Automatically resets state as soon as the bucket returns to `OK` or its reset window rolls over.
 
-Alternative modes are available via `--notify-mode`: `once` (alert once per dip until recovery) and `always` (stateless alert on every hourly check).
+Alternative modes are available via `--notify-mode`: `once` (alert once per dip until recovery) and `always` (stateless alert on every scheduled check).
 
 ## Why It Is Efficient
 
-- **Zero background daemon:** Uses your OS-native scheduler (`launchd` on macOS, `systemd --user` timers on Linux, Task Scheduler on Windows). Between hourly checks it uses **0 MB RAM and 0% CPU**.
+- **Zero background daemon:** Uses your OS-native scheduler (`launchd` on macOS, `systemd --user` timers on Linux, Task Scheduler on Windows). Between checks it uses **0 MB RAM and 0% CPU**.
 - **Survives reboots & sleep:** OS schedulers automatically persist across restarts and coalesce missed runs after wake.
 - **Low-priority execution:** Configured with `ProcessType=Background` and `LowPriorityIO=true` on macOS (`Nice=10` / `IOSchedulingClass=idle` on Linux).
 - **Zero third-party dependencies:** Pure Python 3.9+ standard library.
@@ -89,11 +89,13 @@ Safe to resume (all limits): 2:00 PM
 ./scripts/antigravity-limit-notifier test-notify
 ```
 
-### 3. Install the hourly schedule (survives restarts)
+### 3. Install the recurring schedule (survives restarts)
 
 ```bash
 ./scripts/antigravity-limit-notifier install
 ```
+
+*(On macOS, open **System Settings → Notifications → Script Editor** and switch the style from **Banners** to **Alerts** if you want notifications to stay on screen until dismissed.)*
 
 Or run at minute `:00` of every hour (macOS / Linux):
 
@@ -126,7 +128,7 @@ antigravity-limit-notifier install
 | `check --notify-mode smart` | Alert deduplication mode: `smart` (default), `once`, or `always`. |
 | `check --realert-drop 1.0` | In `smart` mode, minimum additional % drop since the last alert to trigger a re-alert (default: `0.5`). |
 | `check --exit-on-warning` | Return exit code `1` when any bucket is below its safe floor (useful in scripts). |
-| `install` | Register and enable the OS-native recurring job (default: every 60 minutes). |
+| `install` | Register and enable the OS-native recurring job (default: every 10 minutes). |
 | `install --interval-minutes 30` | Use a custom check interval in minutes. |
 | `install --on-the-hour` | Schedule at `:00` of every hour (macOS `StartCalendarInterval` / Linux `OnCalendar=hourly`). |
 | `status` | Show whether the OS schedule is installed and active, plus unit/log paths. |
