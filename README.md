@@ -1,5 +1,10 @@
 # antigravity-limit-notifier
 
+[![Mentioned in Awesome Antigravity Plugins](https://img.shields.io/badge/Awesome-Antigravity%20Plugins-6366f1?logo=google&logoColor=white)](https://github.com/biTQ-m/awesome-antigravity-plugins)
+[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen)](#why-it-is-efficient)
+
 A lightweight, zero-dependency quota pacing notifier for **Google Antigravity** models (checks every 10 minutes by default).
 
 It checks every active Antigravity quota window (Weekly and 5-Hour limits across Gemini and partner model groups) and sends a native desktop notification whenever your remaining quota drops below the **even-usage safe floor**—so you can pace usage and avoid hitting a blocker before reset.
